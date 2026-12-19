@@ -1,26 +1,24 @@
 /*
 	QUERY_CHUNK_FREQ.H
-	-----------------
-	Copyright (c) 2025 Andrew Trotman
+	------------------
+	Copyright (c) 2026 Andrew Trotman
 	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
 */
 /*!
 	@file
-	@brief Everything necessary to process a query using the block-max approach of IOQP
+	@brief Everything necessary to process a query using the chunk-max approach of IOQP combined with the histogram approach from query_freq
 	@details see J. Mackenzie, M. Petri, L. Gallagher (2022), IOQP: A simple Impact-Ordered Query Processor written in Rust, Proceedings of DESIRES 2022, pp 22-34.
 	(https://github.com/jmmackenzie/ioqp)
-	@author Andrew Trotman
-	@copyright 2025 Andrew Trotman
+	@author Andrew Trotman, Katelyn Harlan
+	@copyright 2026 Andrew Trotman
 */
 #pragma once
 
-#include "forceinline.h"
-#include "maths.h"
+#include "simd.h"
 #include "query.h"
 #include "compress_integer.h"
 #include "accumulator_block_max.h"
-#include <cstdint>
-#include <immintrin.h>
+#include "compress_integer_variable_byte.h"
 
 namespace JASS
 	{
@@ -33,10 +31,8 @@ namespace JASS
 	*/
 	class query_chunk_freq : public query
 		{
-		// private:
-		// 	typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer;
 
-		private:
+		protected:
 			accumulator_block_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
 			bool sorted;																	///< Has the top-k been generates (false after rewind() true after sort())
 			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()
@@ -49,7 +45,7 @@ namespace JASS
 		public:
 			/*
 				QUERY_CHUNK_FREQ::QUERY_CHUNK_FREQ()
-				----------------------------------
+				------------------------------------
 			*/
 			/*!
 				@brief Constructor
@@ -62,7 +58,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::~QUERY_CHUNK_FREQ()
-				-----------------------------------
+				-------------------------------------
 			*/
 			/*!
 				@brief Destructor
@@ -74,7 +70,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::INIT()
-				-----------------------
+				------------------------
 			*/
 			/*!
 				@brief Initialise the object. MUST be called before first use.
@@ -93,7 +89,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::GET_FIRST()
-				----------------------------
+				-----------------------------
 			*/
 			/*!
 				@brief Return the top result.
@@ -108,7 +104,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::GET_NEXT()
-				---------------------------
+				----------------------------
 			*/
 			/*!
 				@brief After calling get_first(), return the next result
@@ -119,7 +115,6 @@ namespace JASS
 				if (next_result_location >= top_k - needed_for_top_k)
 					return NULL;
 
-				// size_t id = accumulators.get_index(accumulator_pointers[top_k - next_result_location - 1].pointer());
 				size_t id = top_results[next_result_location] - &accumulators[0];
 				next_result.document_id = id;
 				next_result.primary_key = &((*primary_keys)[id]);
@@ -132,7 +127,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::REWIND()
-				-------------------------
+				--------------------------
 			*/
 			/*!
 				@brief Clear this object after use and ready for re-use
@@ -149,7 +144,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ::SORT()
-				-----------------------
+				------------------------
 			*/
 			/*!
 				@brief sort this results list before iteration over it.
@@ -190,45 +185,37 @@ namespace JASS
 
 					/*
 						Here we scan the block looking for values that need to be inserted into the top-k heap.  If a
-						block max score is less than the bottom of the heap we can skip the block, thus avoiding a full scan
+						chunk max score is less than the bottom of the heap we can skip the block, thus avoiding a full scan
 					*/
-
-					__m512i lower_bound = _mm512_set1_epi8(top_k_lower_bound - 1);
-					__m512i *end_block = (__m512i *)((uint8_t *)accumulators.block_max + accumulators.number_of_blocks);
-					for (__m512i *which_block = (__m512i *)accumulators.block_max; which_block < end_block; which_block++)
+					ACCUMULATOR_TYPE *which_accumulator = accumulators.accumulator;
+					ACCUMULATOR_TYPE *which_block = accumulators.block_max;
+					ACCUMULATOR_TYPE *end = accumulators.block_max + accumulators.number_of_blocks;
+					while (which_block < end)
 						{
-						uint64_t block_position;
-						for(__mmask64 block_ticket = _mm512_cmpgt_epu8_mask(*which_block, lower_bound); block_ticket != 0; block_ticket ^= (uint64_t)1 << block_position)
+						if (*which_block >= top_k_lower_bound)
 							{
-							if ((block_position = _tzcnt_u64(block_ticket)) == 64)
-								break;
-
-							size_t current_block = (uint8_t *)which_block - accumulators.block_max + block_position;
-							ACCUMULATOR_TYPE *start_accumulator = accumulators.accumulator + (current_block * accumulators.width);
-							ACCUMULATOR_TYPE *end_accumulator = start_accumulator + accumulators.width;
-
-							__m512i *end = (__m512i *)end_accumulator;
-							for (__m512i *batch = (__m512i *)start_accumulator; batch < end; batch++)
+							/*
+								There's a score in this block that's larger than the bottom of the heap, so a potential candidate
+							*/
+							ACCUMULATOR_TYPE *current_accumulator = which_accumulator;
+							ACCUMULATOR_TYPE *end_accumulator = which_accumulator + accumulators.width;
+							while (current_accumulator < end_accumulator)
 								{
-								uint64_t position;
-							    for (__mmask64 ticket = _mm512_cmpgt_epu8_mask(*batch, lower_bound); ticket != 0; ticket ^= (uint64_t)1 << position)
+								if (*current_accumulator >= top_k_lower_bound)
 									{
-							        position = _tzcnt_u64(ticket);
-
-									ACCUMULATOR_TYPE *current_accumulator = (ACCUMULATOR_TYPE *)batch + position;
-							        *score_positions[*current_accumulator]++ = current_accumulator;
+									*score_positions[*current_accumulator]++ = current_accumulator;
 									if (--top_k_contenders <= 0)
-										return;
+										break;
 									if (score_positions[*current_accumulator] > top_results + top_k - 1)
-										{
-										__mmask64 prev_ticket = ticket;
-										lower_bound = _mm512_set1_epi8(top_k_lower_bound);
-										ticket = _mm512_cmpgt_epu8_mask(*batch, lower_bound) & prev_ticket;
-										ticket ^= (uint64_t)1 << position;
-										}
-						         	}
+										top_k_lower_bound++;
+									}
+								current_accumulator++;
 								}
 							}
+						if (top_k_contenders <= 0)
+							break;
+						which_accumulator += accumulators.width;
+						which_block++;
 						}
 					}
 				}
@@ -244,13 +231,9 @@ namespace JASS
 			*/
 			forceinline void add_rsv(DOCID_TYPE document_id, ACCUMULATOR_TYPE score)
 				{
-				auto *acc = &accumulators.accumulator[document_id];
-				auto *bm = &accumulators.block_max[accumulators.which_block(document_id)];
-
-				score_freq[*acc]--;
-				*acc += score;
-				*bm = (*acc > *bm) ? *acc : *bm;
-				score_freq[*acc]++;
+				score_freq[accumulators.accumulator[document_id]]--;
+				accumulators.add(document_id, score);
+				score_freq[accumulators.accumulator[document_id]]++;
 				}
 
 			/*
@@ -277,8 +260,6 @@ namespace JASS
 					Process the d1-decoded postings list.  We ask the compiler to unroll the loop as it
 					appears to be as fast as manually unrolling it.
 				*/
-				ACCUMULATOR_TYPE *accumulators_array = accumulators.accumulator;
-				ACCUMULATOR_TYPE *block_max_array =  accumulators.block_max;
 				const DOCID_TYPE *end = buffer + integers;
 #if defined(__clang__)
 				#pragma unroll 8
@@ -286,16 +267,7 @@ namespace JASS
 				#pragma GCC unroll 8
 #endif
 				for (DOCID_TYPE *current = buffer; current < end; current++)
-					{
-					DOCID_TYPE document_id = *current;
-					ACCUMULATOR_TYPE *acc = accumulators_array + document_id;
-					ACCUMULATOR_TYPE *bm = block_max_array + accumulators.which_block(document_id);
-
-					score_freq[*acc]--;
-					*acc += impact;
-					score_freq[*acc]++;
-					*bm = (*acc > *bm) ? *acc : *bm;
-					}
+					add_rsv(*current, impact);
 				}
 
 			/*
