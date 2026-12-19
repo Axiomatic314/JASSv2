@@ -10,7 +10,7 @@
 
 set(JASSlib_FILES
 	accumulator_2d.h
-	accumulator_block_max.h
+	accumulator_chunk_max.h
 	accumulator_simple.h
 	allocator.h
 	allocator_cpp.h
@@ -187,7 +187,7 @@ set(JASSlib_FILES
 	quantize.h
 	quantize_none.h
 	query.h
-	query_block_max.h
+	query_chunk_max.h
 	query_chunk_freq.h
 	query_chunk_freq_simd.h
 	query_freq.h

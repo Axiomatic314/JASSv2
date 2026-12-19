@@ -1,12 +1,12 @@
 /*
-	ACCUMULTOR_BLOCK_MAX.H
+	ACCUMULATOR_CHUNK_MAX.H
 	----------------------
 	Copyright (c) 2025 Andrew Trotman
 	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
 */
 /*!
 	@file
-	@brief Store the accumulators in a block-max array as originally used in IOQP.
+	@brief Store the accumulators in a chunk-max array as originally used in IOQP.
 	@author Andrew Trotman
 	@copyright 2025 Andrew Trotman
 */
@@ -31,50 +31,50 @@
 namespace JASS
 	{
 	/*
-		CLASS ACCUMULATOR_BLOCK_MAX
+		CLASS ACCUMULATOR_CHUNK_MAX
 		---------------------------
 	*/
 	/*!
-		@brief Store the accumulators in a block-max array as originally used in IOQP.
+		@brief Store the accumulators in a chunk-max array as originally used in IOQP.
 		@tparam ELEMENT The type of accumulator being used (default is uint16_t)
 		@tparam NUMBER_OF_ACCUMULATORS The maxium number of documents allowed in any index
 	*/
 	template <typename ELEMENT, size_t NUMBER_OF_ACCUMULATORS, typename = typename std::enable_if<std::is_arithmetic<ELEMENT>::value, ELEMENT>::type>
-	class accumulator_block_max
+	class accumulator_chunk_max
 		{
 		/*
 			This somewhat bizar line is so that unittest() can see the private members of another instance of the class.
 		*/
-		template<typename A, size_t B, typename C> friend class accumulator_block_max;
+		template<typename A, size_t B, typename C> friend class accumulator_chunk_max;
 
 		private:
-			static constexpr size_t maximum_number_of_blocks = NUMBER_OF_ACCUMULATORS;
-			static constexpr size_t maximum_number_of_accumulators_allocated = NUMBER_OF_ACCUMULATORS + NUMBER_OF_ACCUMULATORS / 2;			///< The numner of accumulators that were actually allocated (so that the last block is a full block)
+			static constexpr size_t maximum_number_of_chunks = NUMBER_OF_ACCUMULATORS;
+			static constexpr size_t maximum_number_of_accumulators_allocated = NUMBER_OF_ACCUMULATORS + NUMBER_OF_ACCUMULATORS / 2;			///< The numner of accumulators that were actually allocated (so that the last chunk is a full chunk)
 
 		public:
-			alignas(__m512i) ELEMENT block_max[maximum_number_of_blocks];																						///< The dirty flags are kept as bytes for faster lookup
+			alignas(__m512i) ELEMENT chunk_max[maximum_number_of_chunks];																						///< The dirty flags are kept as bytes for faster lookup
 			alignas(__m512i) ELEMENT accumulator[maximum_number_of_accumulators_allocated];																///< The accumulators are kept in an array
 
 			uint32_t shift;											///< The amount to shift to get the right dirty flag
 		public:
 			size_t width;												///< Each dirty flag represents this number of accumulators in a "row"
-			size_t number_of_blocks;								///< The number of "rows" (i.e. dirty flags)
+			size_t number_of_chunks;								///< The number of "rows" (i.e. dirty flags)
 		private:
 			size_t number_of_accumulators_allocated;			///< The numner of accumulators that were actually allocated (recall that this is a 2D array)
 			size_t number_of_accumulators;						///< The number of accumulators that the user asked for
 
 		public:
 			/*
-				ACCUMULATOR_BLOCK_MAX::ACCUMULATOR_BLOCK_MAX()
+				ACCUMULATOR_CHUNK_MAX::ACCUMULATOR_CHUNK_MAX()
 				----------------------------------------------
 			*/
 			/*!
 				@brief Constructor.
 			*/
-			accumulator_block_max() :
+			accumulator_chunk_max() :
 			    shift(1),
 				width(1),
-				number_of_blocks(0),
+				number_of_chunks(0),
 				number_of_accumulators_allocated(0),
 				number_of_accumulators(0)
 				{
@@ -82,32 +82,32 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::~ACCUMULATOR_BLOCK_MAX()
+				ACCUMULATOR_CHUNK_MAX::~ACCUMULATOR_CHUNK_MAX()
 				-----------------------------------------------
 			*/
 			/*!
 				@brief Destructor.
 			*/
-			virtual ~accumulator_block_max()
+			virtual ~accumulator_chunk_max()
 				{
 				/* Nothing */
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::INIT()
+				ACCUMULATOR_CHUNK_MAX::INIT()
 				-----------------------------
 			*/
 			/*!
 				@brief Initialise this object before first use.
 				@param number_of_accumulators [in] The numnber of elements in the array being managed.
-				@param preferred_width [in] The preferred width of each block, where the actual width is 2^preferred_width (if possible)
+				@param preferred_width [in] The preferred width of each chunk, where the actual width is 2^preferred_width (if possible)
 			*/
 			void init(size_t number_of_accumulators, size_t preferred_width = 0)
 				{
 				this->number_of_accumulators = number_of_accumulators;
 				/*
-					If the width of the accumulator array is a whole power of 2 the its quick to find the block.  If the width is the square root of the
-					number of accumulators then it ballances the number of accumulator with the number of blocks.  Both techniques are used.
+					If the width of the accumulator array is a whole power of 2 the its quick to find the chunk.  If the width is the square root of the
+					number of accumulators then it ballances the number of accumulator with the number of chunks.  Both techniques are used.
 				*/
 				if (preferred_width >= 1)
 					shift = (uint32_t)preferred_width;
@@ -117,20 +117,20 @@ namespace JASS
 				width = (size_t)1 << shift;
 
 				/*
-					Round up the number of dirty flags so that if the number of accumulators isn't a square that we don't miss the last row. Also ensure there are enough blocks to use AVX512 instructions.
+					Round up the number of dirty flags so that if the number of accumulators isn't a square that we don't miss the last row. Also ensure there are enough chunks to use AVX512 instructions.
 				*/
-				number_of_blocks = (number_of_accumulators + width - 1) / width;
-				number_of_blocks += 64;
+				number_of_chunks = (number_of_accumulators + width - 1) / width;
+				number_of_chunks += 64;
 
 				/*
 					Round up the number of accumulators to make a rectangle so scanning is faster
 				*/
-				number_of_accumulators_allocated = width * number_of_blocks;
+				number_of_accumulators_allocated = width * number_of_chunks;
 
 				/*
 					Check we've not gone past the end of the arrays
 				*/
-				if (number_of_blocks > maximum_number_of_blocks || number_of_accumulators_allocated > maximum_number_of_accumulators_allocated)
+				if (number_of_chunks > maximum_number_of_chunks || number_of_accumulators_allocated > maximum_number_of_accumulators_allocated)
 					throw std::bad_array_new_length();
 
 				/*
@@ -139,7 +139,7 @@ namespace JASS
 				rewind();
 
 				/*
-					Since the accumulator array is guaranteed to have enough that each block is "full" (has an accumulator "row" behind it),
+					Since the accumulator array is guaranteed to have enough that each chunk is "full" (has an accumulator "row" behind it),
 					there are more accumulators allocated (and accessed) then documents in the collections, so zero the ones that can't get
 					touched here in init() rather than in rewind()
 				*/
@@ -147,21 +147,21 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::WHICH_BLOCK()
+				ACCUMULATOR_CHUNK_MAX::WHICH_CHUNK()
 				------------------------------------
 			*/
 			/*!
-				@brief Return the id of the block to use.
+				@brief Return the id of the chunk to use.
 				@param element [in] The accumulator number.
-				@return The block number.
+				@return The chunk number.
 			*/
-			forceinline size_t which_block(size_t element) const
+			forceinline size_t which_chunk(size_t element) const
 				{
 				return element >> shift;
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::ADD()
+				ACCUMULATOR_CHUNK_MAX::ADD()
 				----------------------------
 			*/
 			/*!
@@ -176,16 +176,16 @@ namespace JASS
 				/*
 					The version has a branch in the assembly (checked by hand).
 				*/
-				// if (accumulator[which] > block_max[which_block(which)])
-				// 	block_max[which_block(which)] = accumulator[which];
+				// if (accumulator[which] > chunk_max[which_chunk(which)])
+				// 	chunk_max[which_chunk(which)] = accumulator[which];
 				/*
 					Branch-free version (assembly checked by hand)
 				*/
-				block_max[which_block(which)] = (accumulator[which] > block_max[which_block(which)]) ? accumulator[which] : block_max[which_block(which)];
+				chunk_max[which_chunk(which)] = (accumulator[which] > chunk_max[which_chunk(which)]) ? accumulator[which] : chunk_max[which_chunk(which)];
 			}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::OPERATOR[]()
+				ACCUMULATOR_CHUNK_MAX::OPERATOR[]()
 				-----------------------------------
 			*/
 			/*!
@@ -201,7 +201,7 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::GET_INDEX()
+				ACCUMULATOR_CHUNK_MAX::GET_INDEX()
 				----------------------------------
 			*/
 			/*!
@@ -214,7 +214,7 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::SIZE()
+				ACCUMULATOR_CHUNK_MAX::SIZE()
 				-----------------------------
 			*/
 			/*!
@@ -228,7 +228,7 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::REWIND()
+				ACCUMULATOR_CHUNK_MAX::REWIND()
 				-------------------------------
 			*/
 			/*!
@@ -237,14 +237,14 @@ namespace JASS
 			void rewind(void)
 				{
 				/*
-					Initialise the accumulators then initialise the block_max array
+					Initialise the accumulators then initialise the chunk_max array
 				*/
 				::memset(accumulator, 0, number_of_accumulators * sizeof(*accumulator));
-				::memset(block_max, 0, number_of_blocks * sizeof(*block_max));
+				::memset(chunk_max, 0, number_of_chunks * sizeof(*chunk_max));
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::UNITTEST_EXAMPLE()
+				ACCUMULATOR_CHUNK_MAX::UNITTEST_EXAMPLE()
 				-----------------------------------------
 			*/
 			/*!
@@ -279,7 +279,7 @@ namespace JASS
 				}
 
 			/*
-				ACCUMULATOR_BLOCK_MAX::UNITTEST()
+				ACCUMULATOR_CHUNK_MAX::UNITTEST()
 				---------------------------------
 			*/
 			/*!
@@ -290,48 +290,48 @@ namespace JASS
 				/*
 					Allocate an array of 64 accumulators and make sure the width and height are correct
 				*/
-				accumulator_block_max<size_t, 64> array;
+				accumulator_chunk_max<size_t, 64> array;
 				array.init(64);
 				JASS_assert(array.width == 8);
 				JASS_assert(array.shift == 3);
-				JASS_assert(array.number_of_blocks == 8);
+				JASS_assert(array.number_of_chunks == 8);
 
 				unittest_example(array);
 
 				/*
 					Make sure it all works right when there is a single accumulator in the last row
 				*/
-				accumulator_block_max<size_t, 65> array_hangover;
+				accumulator_chunk_max<size_t, 65> array_hangover;
 				array_hangover.init(65);
 				JASS_assert(array_hangover.width == 8);
 				JASS_assert(array_hangover.shift == 3);
-				JASS_assert(array_hangover.number_of_blocks == 9);
+				JASS_assert(array_hangover.number_of_chunks == 9);
 
 				unittest_example(array_hangover);
 
 				/*
 					Make sure it all works right when there is a single accumulator missing from the last row
 				*/
-				accumulator_block_max<size_t, 63> array_hangunder;
+				accumulator_chunk_max<size_t, 63> array_hangunder;
 				array_hangunder.init(63);
 				JASS_assert(array_hangunder.width == 4);
 				JASS_assert(array_hangunder.shift == 2);
-				JASS_assert(array_hangunder.number_of_blocks == 16);
+				JASS_assert(array_hangunder.number_of_chunks == 16);
 
 				unittest_example(array_hangunder);
 
 				/*
 					Make sure it all works right when there is a single accumulator
 				*/
-				accumulator_block_max<size_t, 1> array_one;
+				accumulator_chunk_max<size_t, 1> array_one;
 				array_one.init(1);
 				JASS_assert(array_one.width == 1);
 				JASS_assert(array_one.shift == 0);
-				JASS_assert(array_one.number_of_blocks == 1);
+				JASS_assert(array_one.number_of_chunks == 1);
 
 				unittest_example(array_one);
 
-				puts("accumulator_block_max::PASSED");
+				puts("accumulator_chunk_max::PASSED");
 				}
 		};
 	}

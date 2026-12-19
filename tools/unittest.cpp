@@ -52,7 +52,7 @@
 #include "instream_memory.h"
 #include "run_export_trec.h"
 #include "evaluate_recall.h"
-#include "query_block_max.h"
+#include "query_chunk_max.h"
 #include "hardware_support.h"
 #include "allocator_memory.h"
 #include "ranking_function.h"
@@ -67,7 +67,7 @@
 #include "compress_integer_none.h"
 #include "index_postings_impact.h"
 #include "compress_general_zlib.h"
-#include "accumulator_block_max.h"
+#include "accumulator_chunk_max.h"
 #include "instream_document_trec.h"
 #include "instream_document_warc.h"
 #include "evaluate_selling_power.h"
@@ -157,7 +157,7 @@ int main(void)
 
 		puts("beap");
 		JASS::beap<int>::unittest();
-		
+
 		if (hardware.AVX2)
 			{
 			puts("simd");
@@ -210,7 +210,7 @@ int main(void)
 
 		puts("statistics");
 		JASS::statistics::unittest();
-		
+
 		puts("bitstream");
 		JASS::bitstream::unittest();
 
@@ -225,7 +225,7 @@ int main(void)
 
 		puts("threads");
 		JASS::thread::unittest();
-		
+
 		puts("top_k_sort");
 		JASS::top_k_qsort::unittest();
 
@@ -240,9 +240,9 @@ int main(void)
 
 		puts("commandline");
 		JASS::commandline::unittest();
-		
+
 		//	JASS::string is a typedef so nothing to test.
-		
+
 		puts("checksum");
 		JASS::checksum::unittest();
 
@@ -302,32 +302,32 @@ int main(void)
 
 		puts("unicode");
 		JASS::unicode::unittest();
-		
+
 		puts("ascii");
 		JASS::ascii::unittest();
-		
+
 		puts("maths");
 		JASS::maths::unittest();
-		
+
 		// JASS::allocator does not have a unittest because it is a virtual base class
-		
+
 		puts("allocator_pool");
 		JASS::allocator_pool::unittest();
-		
+
 		puts("allocator_memory");
 		JASS::allocator_memory::unittest();
 
 		puts("document");
 		JASS::document::unittest();
-		
+
 		puts("allocator_cpp");
 		JASS::allocator_cpp<size_t>::unittest();
-		
+
 		puts("slice");
 		JASS::slice::unittest();
-		
+
 		// instream does not have a unittest because it is a virtual base class
-		
+
 		puts("instream_file");
 		JASS::instream_file::unittest();
 
@@ -365,16 +365,16 @@ int main(void)
 
 		puts("query_term");
 		JASS::query_term::unittest();
-		
+
 		puts("parser_query");
 		JASS::parser_query::unittest();
-		
+
 		puts("hash_pearson");
 		JASS::hash_pearson::unittest();
 
 		puts("binary_tree");
 		JASS::binary_tree<size_t, size_t>::unittest();
-		
+
 		puts("hash_table");
 		JASS::hash_table<JASS::slice, JASS::slice>::unittest();
 
@@ -471,8 +471,8 @@ int main(void)
 		puts("accumulator_simple");
 		JASS::accumulator_simple<uint32_t, 1>::unittest();
 
-		puts("accumulator_block_max");
-		JASS::accumulator_block_max<uint32_t, 1>::unittest();
+		puts("accumulator_chunk_max");
+		JASS::accumulator_chunk_max<uint32_t, 1>::unittest();
 
 		puts("pointer_box");
 		JASS::pointer_box<int>::unittest();

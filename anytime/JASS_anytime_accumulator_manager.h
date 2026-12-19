@@ -19,7 +19,7 @@
 #include "query_simple_heap.h"
 #include "query_simple_simd.h"
 #include "accumulator_2d.h"
-#include "query_block_max.h"
+#include "query_chunk_max.h"
 #include "compress_integer.h"
 #include "accumulator_simple.h"
 #include "query_freq.h"
@@ -53,8 +53,8 @@ namespace JASS_anytime_accumulator_manager
 			return new JASS::query_simple_heap(codex);
 		else if (name == "simple_simd")
 		    return new JASS::query_simple_simd(codex);
-		else if (name == "blockmax")
-			return new JASS::query_block_max(codex);
+		else if (name == "chunkmax")
+			return new JASS::query_chunk_max(codex);
 		else if (name == "freq")
 			return new JASS::query_freq(codex);
 		else if (name == "freq_simd")

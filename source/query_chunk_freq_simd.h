@@ -28,9 +28,9 @@ namespace JASS
 	/*!
 		@brief Everything necessary to process a query is encapsulated in an object of this type
 		@details Inherits from query_chunk_freq, replacing sort() with a version that uses AVX-512 to
-		scan the block_max array and then the accumulators in the blocks that might contain a top-k result.
+		scan the chunk_max array and then the accumulators in the chunks that might contain a top-k result.
 		It also keeps its own hand-inlined add_rsv() and decode_with_writer(), which update the accumulator,
-		block_max, and score_freq directly rather than going through accumulator_block_max::add().
+		chunk_max, and score_freq directly rather than going through accumulator_chunk_max::add().
 	*/
 	class query_chunk_freq_simd : public query_chunk_freq
 		{
@@ -66,9 +66,9 @@ namespace JASS
 			*/
 			/*!
 				@brief sort this results list before iteration over it.
-				@details  In block_max processing, we scan the block_max scores looking for instances
+				@details  In chunk_max processing, we scan the chunk_max scores looking for instances
 				where the score is greater than the bottom of the heap. If we find one then its necessary
-				to scan that block looking for instances where an accumulator is greater than the bottom
+				to scan that chunk looking for instances where an accumulator is greater than the bottom
 				of the heap.  The heap is then built from those accumulators bu pushing pointers to the
 				accumulators onto the heap.  Then we sort the heap.
 			*/
@@ -102,20 +102,20 @@ namespace JASS
 					needed_for_top_k = top_k - top_k_contenders;
 
 					/*
-						Here we scan the block looking for values that need to be inserted into the top-k heap.  If a
-						block max score is less than the bottom of the heap we can skip the block, thus avoiding a full scan
+						Here we scan the chunk looking for values that need to be inserted into the top-k heap.  If a
+						chunk max score is less than the bottom of the heap we can skip the chunk, thus avoiding a full scan
 					*/
 					__m512i lower_bound = _mm512_set1_epi8(top_k_lower_bound - 1);
-					__m512i *end_block = (__m512i *)((uint8_t *)accumulators.block_max + accumulators.number_of_blocks);
-					for (__m512i *which_block = (__m512i *)accumulators.block_max; which_block < end_block; which_block++)
+					__m512i *end_chunk = (__m512i *)((uint8_t *)accumulators.chunk_max + accumulators.number_of_chunks);
+					for (__m512i *which_chunk = (__m512i *)accumulators.chunk_max; which_chunk < end_chunk; which_chunk++)
 						{
-						uint64_t block_position;
-						for(__mmask64 block_ticket = _mm512_cmpgt_epu8_mask(*which_block, lower_bound); block_ticket != 0; block_ticket ^= (uint64_t)1 << block_position)
+						uint64_t chunk_position;
+						for(__mmask64 chunk_ticket = _mm512_cmpgt_epu8_mask(*which_chunk, lower_bound); chunk_ticket != 0; chunk_ticket ^= (uint64_t)1 << chunk_position)
 							{
-							block_position = _tzcnt_u64(block_ticket);
+							chunk_position = _tzcnt_u64(chunk_ticket);
 
-							size_t current_block = (uint8_t *)which_block - accumulators.block_max + block_position;
-							ACCUMULATOR_TYPE *start_accumulator = accumulators.accumulator + (current_block * accumulators.width);
+							size_t current_chunk = (uint8_t *)which_chunk - accumulators.chunk_max + chunk_position;
+							ACCUMULATOR_TYPE *start_accumulator = accumulators.accumulator + (current_chunk * accumulators.width);
 							ACCUMULATOR_TYPE *end_accumulator = start_accumulator + accumulators.width;
 
 							__m512i *end = (__m512i *)end_accumulator;
@@ -169,7 +169,7 @@ namespace JASS
 					appears to be as fast as manually unrolling it.
 				*/
 				ACCUMULATOR_TYPE *accumulators_array = accumulators.accumulator;
-				ACCUMULATOR_TYPE *block_max_array =  accumulators.block_max;
+				ACCUMULATOR_TYPE *chunk_max_array =  accumulators.chunk_max;
 				const DOCID_TYPE *end = buffer + integers;
 #if defined(__clang__)
 				#pragma unroll 8
@@ -180,7 +180,7 @@ namespace JASS
 					{
 					DOCID_TYPE document_id = *current;
 					ACCUMULATOR_TYPE *acc = accumulators_array + document_id;
-					ACCUMULATOR_TYPE *bm = block_max_array + accumulators.which_block(document_id);
+					ACCUMULATOR_TYPE *bm = chunk_max_array + accumulators.which_chunk(document_id);
 
 					score_freq[*acc]--;
 					*acc += impact;

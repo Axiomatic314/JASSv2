@@ -17,7 +17,7 @@
 #include "simd.h"
 #include "query.h"
 #include "compress_integer.h"
-#include "accumulator_block_max.h"
+#include "accumulator_chunk_max.h"
 #include "compress_integer_variable_byte.h"
 
 namespace JASS
@@ -33,7 +33,7 @@ namespace JASS
 		{
 
 		protected:
-			accumulator_block_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
+			accumulator_chunk_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
 			bool sorted;																	///< Has the top-k been generates (false after rewind() true after sort())
 			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()
 			DOCID_TYPE next_result_location;											///< Used by get_first() and get_next() to determine which result is next
@@ -148,9 +148,9 @@ namespace JASS
 			*/
 			/*!
 				@brief sort this results list before iteration over it.
-				@details  In block_max processing, we scan the block_max scores looking for instances
+				@details  In chunk_max processing, we scan the chunk_max scores looking for instances
 				where the score is greater than the bottom of the heap. If we find one then its necessary
-				to scan that block looking for instances where an accumulator is greater than the bottom
+				to scan that chunk looking for instances where an accumulator is greater than the bottom
 				of the heap.  The heap is then built from those accumulators bu pushing pointers to the
 				accumulators onto the heap.  Then we sort the heap.
 			*/
@@ -184,18 +184,18 @@ namespace JASS
 					needed_for_top_k = top_k - top_k_contenders;
 
 					/*
-						Here we scan the block looking for values that need to be inserted into the top-k heap.  If a
-						chunk max score is less than the bottom of the heap we can skip the block, thus avoiding a full scan
+						Here we scan the chunk looking for values that need to be inserted into the top-k heap.  If a
+						chunk max score is less than the bottom of the heap we can skip the chunk, thus avoiding a full scan
 					*/
 					ACCUMULATOR_TYPE *which_accumulator = accumulators.accumulator;
-					ACCUMULATOR_TYPE *which_block = accumulators.block_max;
-					ACCUMULATOR_TYPE *end = accumulators.block_max + accumulators.number_of_blocks;
-					while (which_block < end)
+					ACCUMULATOR_TYPE *which_chunk = accumulators.chunk_max;
+					ACCUMULATOR_TYPE *end = accumulators.chunk_max + accumulators.number_of_chunks;
+					while (which_chunk < end)
 						{
-						if (*which_block >= top_k_lower_bound)
+						if (*which_chunk >= top_k_lower_bound)
 							{
 							/*
-								There's a score in this block that's larger than the bottom of the heap, so a potential candidate
+								There's a score in this chunk that's larger than the bottom of the heap, so a potential candidate
 							*/
 							ACCUMULATOR_TYPE *current_accumulator = which_accumulator;
 							ACCUMULATOR_TYPE *end_accumulator = which_accumulator + accumulators.width;
@@ -215,7 +215,7 @@ namespace JASS
 						if (top_k_contenders <= 0)
 							break;
 						which_accumulator += accumulators.width;
-						which_block++;
+						which_chunk++;
 						}
 					}
 				}

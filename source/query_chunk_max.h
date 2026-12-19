@@ -1,12 +1,12 @@
 /*
-	QUERY_BLOCK_MAX.H
+	QUERY_CHUNK_MAX.H
 	-----------------
 	Copyright (c) 2025 Andrew Trotman
 	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
 */
 /*!
 	@file
-	@brief Everything necessary to process a query using the block-max approach of IOQP
+	@brief Everything necessary to process a query using the chunk-max approach of IOQP
 	@details see J. Mackenzie, M. Petri, L. Gallagher (2022), IOQP: A simple Impact-Ordered Query Processor written in Rust, Proceedings of DESIRES 2022, pp 22-34.
 	(https://github.com/jmmackenzie/ioqp)
 	@author Andrew Trotman
@@ -16,25 +16,26 @@
 
 #include "maths.h"
 #include "query.h"
+#include "pointer_box.h"
 #include "compress_integer.h"
-#include "accumulator_block_max.h"
+#include "accumulator_chunk_max.h"
 
 namespace JASS
 	{
 	/*
-		CLASS QUERY_BLOCK_MAX
+		CLASS QUERY_CHUNK_MAX
 		---------------------
 	*/
 	/*!
 		@brief Everything necessary to process a query is encapsulated in an object of this type
 	*/
-	class query_block_max : public query
+	class query_chunk_max : public query
 		{
 		private:
 			typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer;
 
 		private:
-			accumulator_block_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
+			accumulator_chunk_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
 			bool sorted;																	///< Has the top-k been generates (false after rewind() true after sort())
 			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()
 			DOCID_TYPE next_result_location;											///< Used by get_first() and get_next() to determine which result is next
@@ -44,13 +45,13 @@ namespace JASS
 
 		public:
 			/*
-				QUERY_BLOCK_MAX::QUERY_BLOCK_MAX()
+				QUERY_CHUNK_MAX::QUERY_CHUNK_MAX()
 				----------------------------------
 			*/
 			/*!
 				@brief Constructor
 			*/
-			query_block_max(compress_integer &codex) :
+			query_chunk_max(compress_integer &codex) :
 				query(codex),
 				top_results(accumulator_pointers, top_k)
 				{
@@ -58,19 +59,19 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::~QUERY_BLOCK_MAX()
+				QUERY_CHUNK_MAX::~QUERY_CHUNK_MAX()
 				-----------------------------------
 			*/
 			/*!
 				@brief Destructor
 			*/
-			virtual ~query_block_max()
+			virtual ~query_chunk_max()
 				{
 				/* Nothing */
 				}
 
 			/*
-				QUERY_BLOCK_MAX::INIT()
+				QUERY_CHUNK_MAX::INIT()
 				-----------------------
 			*/
 			/*!
@@ -88,7 +89,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::GET_FIRST()
+				QUERY_CHUNK_MAX::GET_FIRST()
 				----------------------------
 			*/
 			/*!
@@ -103,7 +104,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::GET_NEXT()
+				QUERY_CHUNK_MAX::GET_NEXT()
 				---------------------------
 			*/
 			/*!
@@ -126,7 +127,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::REWIND()
+				QUERY_CHUNK_MAX::REWIND()
 				-------------------------
 			*/
 			/*!
@@ -141,14 +142,14 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::SORT()
+				QUERY_CHUNK_MAX::SORT()
 				-----------------------
 			*/
 			/*!
 				@brief sort this resuls list before iteration over it.
-				@details  In block_max processing, we scan the block_max scores looking for instances
+				@details  In chunk_max processing, we scan the chunk_max scores looking for instances
 				where the score is greater than the bottom of the heap. If we find one then its necessary
-				to scan that block looking for instances where an accumulator is greater than the bottom
+				to scan that chunk looking for instances where an accumulator is greater than the bottom
 				of the heap.  The heap is then built from those accumulators bu pushing pointers to the
 				accumulators onto the heap.  Then we sort the heap.
 			*/
@@ -157,19 +158,19 @@ namespace JASS
 				if (!sorted)
 					{
 					/*
-						Here we scan the block looking for values that need to be inserted into the top-k heap.  If a
-						block max score is less than the bottom of the heap we can skip the block, thus avoiding a full scan
+						Here we scan the chunk looking for values that need to be inserted into the top-k heap.  If a
+						chunk max score is less than the bottom of the heap we can skip the chunk, thus avoiding a full scan
 					*/
 					ACCUMULATOR_TYPE bottom_of_heap = 0;
 					ACCUMULATOR_TYPE *which_accumulator = accumulators.accumulator;
-					ACCUMULATOR_TYPE *which_block = accumulators.block_max;
-					ACCUMULATOR_TYPE *end = accumulators.block_max + accumulators.number_of_blocks;
-					while (which_block < end)
+					ACCUMULATOR_TYPE *which_chunk = accumulators.chunk_max;
+					ACCUMULATOR_TYPE *end = accumulators.chunk_max + accumulators.number_of_chunks;
+					while (which_chunk < end)
 						{
-						if (*which_block > bottom_of_heap)
+						if (*which_chunk > bottom_of_heap)
 							{
 							/*
-								There's a score in this block that's larger than the bottom of the heap, so a potential candidate
+								There's a score in this chunk that's larger than the bottom of the heap, so a potential candidate
 							*/
 							ACCUMULATOR_TYPE *current_accumulator = which_accumulator;
 							ACCUMULATOR_TYPE *end_accumulator = which_accumulator + accumulators.width;
@@ -208,7 +209,7 @@ namespace JASS
 								}
 							}
 						which_accumulator += accumulators.width;
-						which_block++;
+						which_chunk++;
 						}
 
 					/*
@@ -220,7 +221,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::ADD_RSV()
+				QUERY_CHUNK_MAX::ADD_RSV()
 				--------------------------
 			*/
 			/*!
@@ -234,7 +235,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::DECODE_WITH_WRITER()
+				QUERY_CHUNK_MAX::DECODE_WITH_WRITER()
 				-------------------------------------
 			*/
 			/*!
@@ -268,7 +269,7 @@ namespace JASS
 				}
 
 			/*
-				QUERY_BLOCK_MAX::UNITTEST()
+				QUERY_CHUNK_MAX::UNITTEST()
 				---------------------------
 			*/
 			/*!
@@ -278,7 +279,7 @@ namespace JASS
 				{
 				std::vector<std::string> keys = {"one", "two", "three", "four"};
 				compress_integer_variable_byte codex;
-				query_block_max *query_object = new query_block_max(codex);
+				query_chunk_max *query_object = new query_chunk_max(codex);
 				query_object->init(keys, 1024, 2);
 				std::ostringstream string;
 
@@ -311,7 +312,7 @@ namespace JASS
 						JASS_assert(term.token() == "three");
 					}
 
-				puts("query_block_max::PASSED");
+				puts("query_chunk_max::PASSED");
 				}
 		};
 	}
