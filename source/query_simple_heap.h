@@ -1,14 +1,14 @@
 /*
 	QUERY_SIMPLE_HEAP.H
-	--------------
-	Copyright (c) 2025 Andrew Trotman
+	-------------------
+	Copyright (c) 2026 Andrew Trotman
 	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
 */
 /*!
 	@file
-	@brief Everything necessary to process a query using an array of accumulators with no special handeling
-	@author Andrew Trotman
-	@copyright 2025 Andrew Trotman
+	@brief Everything necessary to process a query using an array of accumulators and a heap to find the top-k
+	@author Andrew Trotman, Katelyn Harlan
+	@copyright 2026 Andrew Trotman
 */
 #pragma once
 
@@ -16,45 +16,39 @@
 #include <immintrin.h>
 
 #include "heap.h"
-#include "simd.h"
-#include "query.h"
+#include "query_simple.h"
 #include "pointer_box.h"
 #include "top_k_qsort.h"
-#include "compress_integer_variable_byte.h"
 
 namespace JASS
 	{
 	/*
 		CLASS QUERY_SIMPLE_HEAP
-		------------------
+		-----------------------
 	*/
 	/*!
 		@brief Everything necessary to process a query is encapsulated in an object of this type
 	*/
-	class query_simple_heap : public query
+	class query_simple_heap : public query_simple
 		{
-		private:
-		    typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer;
+		protected:
+			typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer_box;
 
-		private:
-			alignas(__m512) ACCUMULATOR_TYPE accumulator[MAX_DOCUMENTS];							///< The accumulators, one per document in the collection
-			accumulator_pointer accumulator_pointers[MAX_TOP_K];				///< Array of pointers to the top-k accumulators
-			heap<accumulator_pointer> top_results;
-			bool sorted;																	///< Has accumulator_pointer been sorted (false after rewind() true after sort())
-			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()
-			DOCID_TYPE next_result_location;											///< Used by get_first() and get_next() to determine which result is next
-			DOCID_TYPE needed_for_top_k;
+		protected:
+			accumulator_pointer_box accumulator_pointers[MAX_TOP_K];				///< Array of pointers to the top-k accumulators
+			heap<accumulator_pointer_box> top_results;								///< The heap of the top-k results
+			DOCID_TYPE needed_for_top_k;											///< How many more results are needed before the heap is full
 
 		public:
 			/*
 				QUERY_SIMPLE_HEAP::QUERY_SIMPLE_HEAP()
-				----------------------------
+				--------------------------------------
 			*/
 			/*!
 				@brief Constructor
 			*/
 			query_simple_heap(compress_integer &codex) :
-				query(codex),
+				query_simple(codex),
 				top_results(accumulator_pointers, top_k)
 				{
 				rewind();
@@ -62,7 +56,7 @@ namespace JASS
 
 			/*
 				QUERY_SIMPLE_HEAP::~QUERY_SIMPLE_HEAP()
-				-----------------------------
+				---------------------------------------
 			*/
 			/*!
 				@brief Destructor
@@ -74,7 +68,7 @@ namespace JASS
 
 			/*
 				QUERY_SIMPLE_HEAP::INIT()
-				--------------------
+				-------------------------
 			*/
 			/*!
 				@brief Initialise the object. MUST be called before first use.
@@ -91,23 +85,8 @@ namespace JASS
 				}
 
 			/*
-				QUERY_SIMPLE_HEAP::GET_FIRST()
-				-------------------------
-			*/
-			/*!
-				@brief Retrun the top result.
-				@return The first (i.e. top) result in the results list.
-			*/
-			virtual docid_rsv_pair *get_first(void)
-				{
-				sort();
-				next_result_location = 0;
-				return get_next();
-				}
-
-			/*
 				QUERY_SIMPLE_HEAP::GET_NEXT()
-				------------------------
+				-----------------------------
 			*/
 			/*!
 				@brief After calling get_first(), return the next result
@@ -130,22 +109,20 @@ namespace JASS
 
 			/*
 				QUERY_SIMPLE_HEAP::REWIND()
-				----------------------
+				---------------------------
 			*/
 			/*!
 				@brief Clear this object after use and ready for re-use in a new query
 			*/
 			virtual void rewind(ACCUMULATOR_TYPE smallest_possible_rsv = 0, ACCUMULATOR_TYPE top_k_lower_bound = 1, ACCUMULATOR_TYPE largest_possible_rsv = 0)
 				{
-				sorted = false;
-				query::rewind(largest_possible_rsv);
-				::memset(accumulator, 0, documents * sizeof(*accumulator));
+				query_simple::rewind(smallest_possible_rsv, top_k_lower_bound, largest_possible_rsv);
 				needed_for_top_k = this->top_k;
 				}
 
 			/*
 				QUERY_SIMPLE_HEAP::SORT()
-				--------------------
+				-------------------------
 			*/
 			/*!
 				@brief sort this resuls list before iteration over it.
@@ -172,7 +149,7 @@ namespace JASS
 								}
 							else
 							    {
-								//the heap is already full, so evict the bottom one and a new one
+								//the heap is already full, so evict the bottom one and add a new one
 								top_results.push_back(current_accumulator);
 								lower_bound = *accumulator_pointers[0];
 								}
@@ -184,56 +161,8 @@ namespace JASS
 				}
 
 			/*
-				QUERY_SIMPLE_HEAP::ADD_RSV()
-				-----------------------
-			*/
-			/*!
-				@brief Add weight to the rsv for document document_id
-				@param document_id [in] which document to increment
-				@param score [in] the amount of weight to add
-			*/
-			forceinline void add_rsv(DOCID_TYPE document_id, ACCUMULATOR_TYPE score)
-				{
-				accumulator[document_id] += score;
-				}
-
-			/*
-				QUERY_SIMPLE_HEAP::DECODE_WITH_WRITER()
-				----------------------------------
-			*/
-			/*!
-				@brief Given the integer decoder, the number of integes to decode, and the compressed sequence, decompress (but do not process).
-				@param integers [in] The number of integers that are compressed.
-				@param compressed [in] The compressed sequence.
-				@param compressed_size [in] The length of the compressed sequence.
-			*/
-			virtual void decode_with_writer(size_t integers, const void *compressed, size_t compressed_size)
-				{
-				DOCID_TYPE *buffer = reinterpret_cast<DOCID_TYPE *>(decompress_buffer.data());
-				codex.decode(buffer, integers, compressed, compressed_size);
-
-				/*
-					D1-decode inplace with SIMD instructions then process one at a time
-				*/
-				simd::cumulative_sum_256(buffer, integers);
-
-				/*
-					Process the d1-decoded postings list.  We ask the compiler to unroll the loop as it
-					appears to be as fast as manually unrolling it.
-				*/
-				const DOCID_TYPE *end = buffer + integers;
-#if defined(__clang__)
-				#pragma unroll 8
-#elif defined(__GNUC__) || defined(__GNUG__)
-				#pragma GCC unroll 8
-#endif
-				for (DOCID_TYPE *current = buffer; current < end; current++)
-					add_rsv(*current, impact);
-				}
-
-			/*
 				QUERY_SIMPLE_HEAP::UNITTEST()
-				------------------------
+				-----------------------------
 			*/
 			/*!
 				@brief Unit test this class

@@ -1,68 +1,56 @@
 /*
 	QUERY_CHUNK_FREQ_SIMD.H
-	-----------------
-	Copyright (c) 2025 Andrew Trotman
+	-----------------------
+	Copyright (c) 2026 Andrew Trotman
 	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
 */
 /*!
 	@file
-	@brief Everything necessary to process a query using the block-max approach of IOQP
+	@brief Everything necessary to process a query using the chunk-max approach of IOQP combined with the histogram approach from query_freq, and AVX-512 to scan the accumulators
 	@details see J. Mackenzie, M. Petri, L. Gallagher (2022), IOQP: A simple Impact-Ordered Query Processor written in Rust, Proceedings of DESIRES 2022, pp 22-34.
 	(https://github.com/jmmackenzie/ioqp)
-	@author Andrew Trotman
-	@copyright 2025 Andrew Trotman
+	@author Andrew Trotman, Katelyn Harlan
+	@copyright 2026 Andrew Trotman
 */
 #pragma once
 
-#include "forceinline.h"
-#include "maths.h"
-#include "query.h"
-#include "compress_integer.h"
-#include "accumulator_block_max.h"
 #include <cstdint>
 #include <immintrin.h>
+
+#include "query_chunk_freq.h"
 
 namespace JASS
 	{
 	/*
 		CLASS QUERY_CHUNK_FREQ_SIMD
-		---------------------
+		---------------------------
 	*/
 	/*!
 		@brief Everything necessary to process a query is encapsulated in an object of this type
+		@details Inherits from query_chunk_freq, replacing sort() with a version that uses AVX-512 to
+		scan the block_max array and then the accumulators in the blocks that might contain a top-k result.
+		It also keeps its own hand-inlined add_rsv() and decode_with_writer(), which update the accumulator,
+		block_max, and score_freq directly rather than going through accumulator_block_max::add().
 	*/
-	class query_chunk_freq_simd : public query
+	class query_chunk_freq_simd : public query_chunk_freq
 		{
-		// private:
-		// 	typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer;
-
-		private:
-			accumulator_block_max<ACCUMULATOR_TYPE, MAX_DOCUMENTS> accumulators;			///< The accumulators, one per document in the collection
-			bool sorted;																	///< Has the top-k been generates (false after rewind() true after sort())
-			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()
-			DOCID_TYPE next_result_location;											///< Used by get_first() and get_next() to determine which result is next
-			// accumulator_pointer accumulator_pointers[MAX_TOP_K];				///< Array of pointers to the top k accumulators
-			size_t score_freq[MAX_RSV+1];							///< Array of document score frequencies
-			ACCUMULATOR_TYPE *top_results[MAX_TOP_K];
-			DOCID_TYPE needed_for_top_k;												///< The number of results we still need in order to fill the top-k
-
 		public:
 			/*
 				QUERY_CHUNK_FREQ_SIMD::QUERY_CHUNK_FREQ_SIMD()
-				----------------------------------
+				----------------------------------------------
 			*/
 			/*!
 				@brief Constructor
 			*/
 			query_chunk_freq_simd(compress_integer &codex) :
-				query(codex)
+				query_chunk_freq(codex)
 				{
-				rewind();
+				/* Nothing */
 				}
 
 			/*
 				QUERY_CHUNK_FREQ_SIMD::~QUERY_CHUNK_FREQ_SIMD()
-				-----------------------------------
+				-----------------------------------------------
 			*/
 			/*!
 				@brief Destructor
@@ -73,83 +61,8 @@ namespace JASS
 				}
 
 			/*
-				QUERY_CHUNK_FREQ_SIMD::INIT()
-				-----------------------
-			*/
-			/*!
-				@brief Initialise the object. MUST be called before first use.
-				@param primary_keys [in] Vector of the document primary keys used to convert from internal document ids to external primary keys.
-				@param documents [in] The number of documents in the collection.
-				@param top_k [in]	The top-k documents to return from the query once executed.
-				@param width [in] The width of the 2-d accumulators (if they are being used).
-			*/
-			virtual void init(const std::vector<std::string> &primary_keys, DOCID_TYPE documents = 1024, DOCID_TYPE top_k = 10, size_t width = 7)
-				{
-				query::init(primary_keys, documents, top_k);
-				accumulators.init(documents, width);
-				::memset(score_freq,0,(MAX_RSV + 1) * sizeof(*score_freq));
-				score_freq[0] = documents; //all documents start with a score of 0
-				}
-
-			/*
-				QUERY_CHUNK_FREQ_SIMD::GET_FIRST()
-				----------------------------
-			*/
-			/*!
-				@brief Return the top result.
-				@return The first (i.e. top) result in the results list.
-			*/
-			virtual docid_rsv_pair *get_first(void)
-				{
-				sort();
-				next_result_location = 0;
-				return get_next();
-				}
-
-			/*
-				QUERY_CHUNK_FREQ_SIMD::GET_NEXT()
-				---------------------------
-			*/
-			/*!
-				@brief After calling get_first(), return the next result
-				@return The next result in the results list, or NULL if at end of list
-			*/
-			virtual docid_rsv_pair *get_next(void)
-				{
-				if (next_result_location >= top_k - needed_for_top_k)
-					return NULL;
-
-				// size_t id = accumulators.get_index(accumulator_pointers[top_k - next_result_location - 1].pointer());
-				size_t id = top_results[next_result_location] - &accumulators[0];
-				next_result.document_id = id;
-				next_result.primary_key = &((*primary_keys)[id]);
-				next_result.rsv = accumulators[id];
-
-				next_result_location++;
-
-				return &next_result;
-				}
-
-			/*
-				QUERY_CHUNK_FREQ_SIMD::REWIND()
-				-------------------------
-			*/
-			/*!
-				@brief Clear this object after use and ready for re-use
-			*/
-			virtual void rewind(ACCUMULATOR_TYPE smallest_possible_rsv = 0, ACCUMULATOR_TYPE top_k_lower_bound = 1, ACCUMULATOR_TYPE largest_possible_rsv = 0)
-				{
-				sorted = false;
-				accumulators.rewind();
-				::memset(score_freq, 0, (MAX_RSV + 1) * sizeof(*score_freq));
-				score_freq[0] = documents; //all documents start with a score of 0
-				needed_for_top_k = this->top_k;
-				query::rewind(largest_possible_rsv);
-				}
-
-			/*
 				QUERY_CHUNK_FREQ_SIMD::SORT()
-				-----------------------
+				-----------------------------
 			*/
 			/*!
 				@brief sort this results list before iteration over it.
@@ -232,28 +145,8 @@ namespace JASS
 				}
 
 			/*
-				QUERY_CHUNK_FREQ_SIMD::ADD_RSV()
-				--------------------------
-			*/
-			/*!
-				@brief Add weight to the rsv for document document_id
-				@param document_id [in] which document to increment
-				@param score [in] the amount of weight to add
-			*/
-			forceinline void add_rsv(DOCID_TYPE document_id, ACCUMULATOR_TYPE score)
-				{
-				auto *acc = &accumulators.accumulator[document_id];
-				auto *bm = &accumulators.block_max[accumulators.which_block(document_id)];
-
-				score_freq[*acc]--;
-				*acc += score;
-				*bm = (*acc > *bm) ? *acc : *bm;
-				score_freq[*acc]++;
-				}
-
-			/*
 				QUERY_CHUNK_FREQ_SIMD::DECODE_WITH_WRITER()
-				-------------------------------------
+				-------------------------------------------
 			*/
 			/*!
 				@brief Given the integer decoder, the number of integes to decode, and the compressed sequence, decompress (but do not process).
@@ -298,7 +191,7 @@ namespace JASS
 
 			/*
 				QUERY_CHUNK_FREQ_SIMD::UNITTEST()
-				---------------------------
+				---------------------------------
 			*/
 			/*!
 				@brief Unit test this class

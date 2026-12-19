@@ -29,10 +29,8 @@ namespace JASS
 	*/
 	class query_simple : public query
 		{
-		private:
-
-		private:
-			ACCUMULATOR_TYPE accumulator[MAX_DOCUMENTS];							///< The accumulators, one per document in the collection
+		protected:
+			alignas(__m512) ACCUMULATOR_TYPE accumulator[MAX_DOCUMENTS];			///< The accumulators, one per document in the collection (64-byte aligned for the SIMD subclasses)
 			ACCUMULATOR_TYPE *accumulator_pointer[MAX_DOCUMENTS];				///< Array of pointers to the accumulators
 			bool sorted;																	///< Has accumulator_pointer been sorted (false after rewind() true after sort())
 			docid_rsv_pair next_result;												///< A single result, used but get_first() and get_next()

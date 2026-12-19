@@ -1,26 +1,28 @@
 /*
 	QUERY_FREQ.H
-	--------------
+	-------------
+	Copyright (c) 2026 Andrew Trotman
+	Released under the 2-clause BSD license (See:https://en.wikipedia.org/wiki/BSD_licenses)
+*/
+/*!
+	@file
+	@brief Everything necessary to process a query using a histogram of document score frequencies
+	@author Andrew Trotman, Katelyn Harlan
+	@copyright 2026 Andrew Trotman
 */
 #pragma once
 
-// #include "pointer_box.h"
 #include "query.h"
-// #include "heap.h"
 #include "simd.h"
 #include "compress_integer_variable_byte.h"
 #include <iostream>
-// #include "top_k_qsort.h"
-
 
 namespace JASS
     {
     class query_freq : public query
     	{
-     	// private:
-      // 		typedef pointer_box<ACCUMULATOR_TYPE> accumulator_pointer;
-     	private:
-      		ACCUMULATOR_TYPE accumulator[MAX_DOCUMENTS];							///< The accumulators, one per document in the collection
+     	protected:
+      		alignas(__m512) ACCUMULATOR_TYPE accumulator[MAX_DOCUMENTS];							///< The accumulators, one per document in the collection
         	DOCID_TYPE needed_for_top_k;												///< The number of results we still need in order to fill the top-k
          	ACCUMULATOR_TYPE *top_results[MAX_TOP_K];
          	size_t score_freq[MAX_RSV+1];							///< Array of document score frequencies
@@ -31,21 +33,20 @@ namespace JASS
       	public:
      		/*
 				QUERY_FREQ::QUERY_FREQ()
-				----------------------------
+				------------------------
 			*/
 			/*!
 				@brief Constructor
 			*/
        		query_freq(compress_integer &codex) :
          		query(codex)
-           		// top_results(accumulator_pointers, top_k)
            		{
              	rewind();
              	}
 
             /*
 				QUERY_FREQ::~QUERY_FREQ()
-				-----------------------------
+				-------------------------
 			*/
 			/*!
 				@brief Destructor
@@ -57,7 +58,7 @@ namespace JASS
 
             /*
 				QUERY_FREQ::INIT()
-				--------------------
+				------------------
 			*/
 			/*!
 				@brief Initialise the object. MUST be called before first use.
