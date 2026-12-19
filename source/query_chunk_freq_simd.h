@@ -13,6 +13,7 @@
 	@copyright 2026 Andrew Trotman
 */
 #pragma once
+#if defined(__AVX512F__)
 
 #include <cstdint>
 #include <immintrin.h>
@@ -237,3 +238,4 @@ namespace JASS
 				}
 		};
 	}
+#endif

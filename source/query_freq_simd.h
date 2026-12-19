@@ -11,7 +11,7 @@
 	@copyright 2026 Andrew Trotman
 */
 #pragma once
-
+#if defined(__AVX512F__)
 #include <immintrin.h>
 
 #include "query_freq.h"
@@ -183,3 +183,4 @@ namespace JASS
 				}
 		};
 	}
+#endif

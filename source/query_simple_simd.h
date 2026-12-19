@@ -12,6 +12,8 @@
 */
 #pragma once
 
+#if defined(__AVX512F__)
+
 #include <stdint.h>
 #include <immintrin.h>
 
@@ -152,3 +154,4 @@ namespace JASS
 				}
 		};
 	}
+#endif
