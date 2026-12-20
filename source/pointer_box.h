@@ -33,14 +33,14 @@ namespace JASS
 		is being used to store pointers (or, for example, std::sort() an array of pointers based on the values
 		those pointers point to).  Note, ties are broken on the value of the pointer - that means that if the
 		pointers are into an array then the earlier memeber of the array compares to less than the
-		
+
 */
 	template <typename TYPE>
 	class pointer_box
 		{
 		private:
 			TYPE *element;				///< We actually store a reference to the object rather than a pointer, but they're the same size.
-			
+
 		public:
 			/*
 				POINTER_BOX::POINTER_BOX()
@@ -86,9 +86,9 @@ namespace JASS
 					return 1;
 				else
 					{
-					if (first.element < to.element)
+					if (first.element > to.element)
 						return -1;
-					else if (first.element > to.element)
+					else if (first.element < to.element)
 						return 1;
 					else
 						return 0;
@@ -110,36 +110,6 @@ namespace JASS
 				}
 
 			/*
-				POINTER_BOX::LESS_THAN()
-				------------------------
-			*/
-			/*!
-				@brief Compare for less than (*a < *b) || (*a == *b && a < b).
-				@param first [in] This object
-				@param to [in] The object we are comparing to.
-				@return true or false.
-			*/
-			static bool less_than(TYPE *first, TYPE *to)
-				{
-				return *first < *to || (*first == *to && first < to);
-				}
-
-			/*
-				POINTER_BOX::LESS_THAN()
-				------------------------
-			*/
-			/*!
-				@brief Compare for less than (*a < *b) || (*a == *b && a < b).
-				@param first [in] This object
-				@param to [in] The object we are comparing to.
-				@return true or false.
-			*/
-			static bool less_than(TYPE *first, const pointer_box<TYPE> to)
-				{
-				return less_than(first, to.element);
-				}
-
-			/*
 				POINTER_BOX::OPERATOR<()
 				------------------------
 			*/
@@ -150,7 +120,7 @@ namespace JASS
 			*/
 			bool operator<(const pointer_box<TYPE> to) const
 				{
-				return *element < *to.element || (*element == *to.element && element < to.element);
+				return cmp(*this, to) < 0;
 				}
 
 			/*
@@ -164,7 +134,7 @@ namespace JASS
 			*/
 			bool operator<(TYPE *to) const
 				{
-				return less_than(element, to);
+				return cmp(*this, *to) < 0;
 				}
 
 
@@ -179,40 +149,10 @@ namespace JASS
 			*/
 			bool operator<=(const pointer_box<TYPE> to) const
 				{
-				return *element < *to.element || (*element == *to.element && element <= to.element);
+				return cmp(*this, to) <= 0;
 				}
 
-			/*
-				POINTER_BOX::GREATER_THAN()
-				---------------------------
-			*/
-			/*!
-				@brief Compare for more than (*a > *b) || (*a == *b && a > b).
-				@param first [in] This object
-				@param to [in] The object we are comparing to.
-				@return true or false.
-			*/
-			static bool greater_than(TYPE *first, TYPE *to)
-				{
-				return *first > *to || (*first == *to && first > to);
-				}
-
-			/*
-				POINTER_BOX::GREATER_THAN()
-				---------------------------
-			*/
-			/*!
-				@brief Compare for more than (*a > *b) || (*a == *b && a > b).
-				@param first [in] This object
-				@param to [in] The object we are comparing to.
-				@return true or false.
-			*/
-			static bool greater_than(TYPE *first, pointer_box<TYPE> to)
-				{
-				return greater_than(first, to.element);
-				}
-
-			/*
+		/*
 				POINTER_BOX::OPERATOR>()
 				-------------------------
 			*/
@@ -223,7 +163,7 @@ namespace JASS
 			*/
 			bool operator>(const pointer_box<TYPE> to) const
 				{
-				return greater_than(element, to.element);
+				return cmp(*this, to) > 0;
 				}
 
 			/*
@@ -237,7 +177,7 @@ namespace JASS
 			*/
 			bool operator>=(const pointer_box<TYPE> to) const
 				{
-				return *element > *to.element || (*element == *to.element && element >= to.element);
+				return cmp(*this, to) >= 0;
 				}
 
 			/*
@@ -280,7 +220,7 @@ namespace JASS
 				{
 				return element;
 				}
-			
+
 			/*
 				POINTER_BOX::OPERATOR->()
 				-------------------------
@@ -354,7 +294,7 @@ namespace JASS
 				pointer_box<int_pair> pair_container(&pair);
 				JASS_assert(pair_container->a == 2);
 				JASS_assert(pair_container->b == 4);
-				
+
 				JASS_assert(a.compare(b) > 0);
 				JASS_assert(a.compare(c) < 0);
 				JASS_assert(a.compare(a) == 0);

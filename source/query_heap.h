@@ -209,7 +209,7 @@ namespace JASS
 				*/
 				if (*which.pointer() == top_k_lower_bound)
 					{
-					if (which.pointer() < accumulator_pointers[0].pointer())
+					if (which.pointer() > accumulator_pointers[0].pointer())
 						return;
 					top_results.push_back(which); /* we're not in the heap so add this accumulator to the heap */
 					top_k_lower_bound = *accumulator_pointers[0];
@@ -220,7 +220,7 @@ namespace JASS
 					if the old value didn't exceed the heap entry, or it was equal and we failed the tie-break then we weren't in it
 					otherwise we were and need to be promoted
 				*/
-				if (*which.pointer() - score < top_k_lower_bound || (*which.pointer() - score == top_k_lower_bound && which.pointer() < accumulator_pointers[0].pointer()))
+				if (*which.pointer() - score < top_k_lower_bound || (*which.pointer() - score == top_k_lower_bound && which.pointer() > accumulator_pointers[0].pointer()))
 					top_results.push_back(which);
 				else
 					{
@@ -255,20 +255,20 @@ namespace JASS
 					appears to be as fast as manually unrolling it.
 				*/
 				const DOCID_TYPE *end = buffer + integers;
-#if defined(__clang__)
-				#pragma unroll 8
-#elif defined(__GNUC__) || defined(__GNUG__)
-				#pragma GCC unroll 8
-#endif
-				for (DOCID_TYPE *current = buffer; current < end; current++)
-					try
-						{
+				try
+					{
+					#if defined(__clang__)
+						#pragma unroll 8
+					#elif defined(__GNUC__) || defined(__GNUG__)
+						#pragma GCC unroll 8
+					#endif
+					for (DOCID_TYPE *current = buffer; current < end; current++)
 						add_rsv(*current, impact);
-						}
-					catch (Done&)
-						{
-						break;
-						}
+					}
+				catch (Done&)
+					{
+					/* Nothing */
+					}
 				}
 
 			/*
