@@ -315,7 +315,7 @@ JASS_anytime_result JASS_anytime_api::search(const std::string &query)
 	{
 	if (index == nullptr)
 		return JASS_anytime_result();
-		
+
 	JASS_anytime_thread_result output;
 	std::vector<JASS_anytime_query> query_list;
 
@@ -550,7 +550,7 @@ void JASS_anytime_api::anytime(JASS_anytime_thread_result &output, std::vector<J
 			Finally we have the results list in the heap, now sort it.
 		*/
 		local.jass_query->sort();
-		
+
 		/*
 			stop the timer
 		*/
@@ -564,7 +564,7 @@ void JASS_anytime_api::anytime(JASS_anytime_thread_result &output, std::vector<J
 		/*
 			Store the results (and the time it took)
 		*/
-		output.push_back(query_id, query, results_list.str(), postings_processed, time_taken);
+		output.push_back(query_id, query, results_list.str(), postings_processed, time_taken, local.jass_query->heap_push, local.jass_query->heap_promote);
 
 		/*
 			Re-start the timer
@@ -577,4 +577,3 @@ void JASS_anytime_api::anytime(JASS_anytime_thread_result &output, std::vector<J
 		query = JASS_anytime_query::get_next_query(query_list, next_query);
 		}
 	}
-

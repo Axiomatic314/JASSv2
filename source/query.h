@@ -89,6 +89,8 @@ namespace JASS
 
 		public:
 			DOCID_TYPE top_k;																	///< The number of results to track.
+			size_t heap_push;
+			size_t heap_promote;
 
 		public:
 			/*
@@ -105,7 +107,9 @@ namespace JASS
 				parsed_query(nullptr),
 				primary_keys(nullptr),
 				codex(codex),
-				top_k(0)
+				top_k(0),
+				heap_push(0),
+				heap_promote(0)
 				{
 				/*	 Nothing */
 				}

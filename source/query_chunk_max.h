@@ -14,6 +14,7 @@
 */
 #pragma once
 
+#include "heap.h"
 #include "maths.h"
 #include "query.h"
 #include "pointer_box.h"
@@ -139,6 +140,7 @@ namespace JASS
 				accumulators.rewind();
 				needed_for_top_k = this->top_k;
 				query::rewind(largest_possible_rsv);
+				heap_push = 0;
 				}
 
 			/*
@@ -202,6 +204,7 @@ namespace JASS
 											The heap is already full so evict te bottom one and add a new one
 										*/
 										top_results.push_back(current_accumulator);
+										heap_push++;
 										bottom_of_heap = *accumulator_pointers[0]; /* set the new bottom of heap value */
 										}
 									}
